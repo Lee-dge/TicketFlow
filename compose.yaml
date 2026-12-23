@@ -22,7 +22,16 @@ services:
   redis:
     image: redis:7-alpine
     command: ["redis-server","--maxmemory","128mb","--maxmemory-policy","allkeys-lfu"]
+  kafka-init:
+    image: redis:7-alpine
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["chown","1000:1000","/messages"]
+    volumes:
+      - messages:/messages
   kafka:
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
     image: apache/kafka:3.9.0
     environment:
       KAFKA_NODE_ID: 1

@@ -1,0 +1,9 @@
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.runtime
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.runtime
