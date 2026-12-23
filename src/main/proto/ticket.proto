@@ -1,0 +1,8 @@
+syntax = "proto3";
+package ticket;
+option java_multiple_files = true;
+service Inventory {
+  rpc Reserve(Claim) returns (Receipt);
+}
+message Claim { int64 event = 1; int64 buyer = 2; }
+message Receipt { string id = 1; }

@@ -1,0 +1,68 @@
+x-db: &db
+  SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/tickets?allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true
+  SPRING_DATASOURCE_USERNAME: tickets
+  SPRING_DATASOURCE_PASSWORD: demo-pass
+  SPRING_SQL_INIT_MODE: never
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: demo-root
+      MYSQL_DATABASE: tickets
+      MYSQL_USER: tickets
+      MYSQL_PASSWORD: demo-pass
+    volumes:
+      - data:/var/lib/mysql
+      - ./src/main/resources/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD","mysql","-h127.0.0.1","-utickets","-pdemo-pass","tickets","-e","SELECT id FROM events"]
+      interval: 5s
+      timeout: 4s
+      retries: 40
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server","--maxmemory","128mb","--maxmemory-policy","allkeys-lfu"]
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+    volumes:
+      - messages:/tmp/kraft-combined-logs
+    healthcheck:
+      test: ["CMD","/opt/kafka/bin/kafka-topics.sh","--bootstrap-server","kafka:9092","--list"]
+      interval: 10s
+      timeout: 8s
+      retries: 25
+  worker:
+    build: .
+    depends_on:
+      mysql: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+    environment:
+      <<: *db
+      SPRING_PROFILES_ACTIVE: worker
+      SPRING_MAIN_WEB_APPLICATION_TYPE: none
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  gateway:
+    build: .
+    depends_on: [worker,redis]
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      <<: *db
+      SPRING_PROFILES_ACTIVE: gateway
+      SPRING_DATA_REDIS_HOST: redis
+      INVENTORY_HOST: worker
+      CATALOG_CACHE: ${CATALOG_CACHE:-true}
+volumes:
+  data:
+  messages:
